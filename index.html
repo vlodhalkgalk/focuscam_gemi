@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Focus Step Estimator v2.0</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #07090c;
+    --panel: #0d1117;
+    --field: #141923;
+    --line: rgba(240, 246, 252, 0.06);
+    --line-2: rgba(240, 246, 252, 0.12);
+    --rule: #ff9100; /* ARRI Amber Accent */
+    --ink: #f0f6fc;
+    --ink-dim: #8b949e;
+    --steel: #484f58;
+    --accent: #ff9100;
+    --accent-soft: rgba(255, 145, 0, 0.08);
+    --glow: rgba(255, 145, 0, 0.35);
+    --min: #ffffff;
+    --inf: #ff9100;
+
+    --sans: "SF Pro Text", "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
+    --mono: "SF Mono", "JetBrains Mono", "Menlo", "Consolas", monospace;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+    line-height: 1.4;
+    margin: 0;
+    padding: 0;
+  }
+
+  .wrap {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: clamp(16px, 4vw, 40px);
+  }
+
+  /* ── Header ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding-bottom: 20px;
+    border-bottom: 2px solid var(--line-2);
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: clamp(20px, 3vw, 26px);
+    font-weight: 600;
+    letter-spacing: .02em;
+    text-transform: uppercase;
+  }
+  .brand h1 b { color: var(--accent); font-weight: 700; }
+  .brand .subtitle {
+    font-size: 11px;
+    color: var(--ink-dim);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    margin-top: 2px;
+  }
+
+  .controls { display: flex; align-items: center; gap: 12px; }
+
+  /* Segmented control */
+  .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 6px; padding: 2px; background: var(--field); }
+  .seg button {
+    appearance: none; border: 0; background: transparent; cursor: pointer; color: var(--ink-dim);
+    font-family: var(--sans); font-size: 12px; font-weight: 500; padding: 6px 14px; border-radius: 4px;
+    letter-spacing: .02em; transition: background .15s, color .15s;
+  }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #000000; font-weight: 600; }
+  .seg button:focus-visible { outline: 2px solid var(--accent); }
+
+  /* Action Buttons */
+  .btn {
+    background: var(--field); border: 1px solid var(--line-2); color: var(--ink);
+    padding: 8px 16px; border-radius: 6px; font-size: 12px; font-weight: 500;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s;
+  }
+  .btn:hover { background: var(--line-2); border-color: var(--accent); }
+  .btn-accent { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .btn-accent:hover { background: var(--accent); color: #000; }
+
+  /* ── Main grid ── */
+  main {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: clamp(20px, 3vw, 36px);
+    margin-top: 30px;
+  }
+  @media (max-width: 820px) { main { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 24px;
+  }
+
+  .panel-label {
+    font-size: 11px; font-weight: 600; letter-spacing: .2em; text-transform: uppercase; color: var(--ink-dim);
+    margin: 0 0 20px; display: flex; align-items: center; gap: 10px;
+  }
+  .panel-label::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+  /* ── Inputs ── */
+  .inputs-group { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
+  .field-row { margin-bottom: 4px; }
+  .field-row label { display: block; font-size: 12px; color: var(--ink-dim); margin-bottom: 6px; letter-spacing: .02em; }
+  .field-row label .hint { color: var(--steel); font-family: var(--mono); }
+  
+  .num {
+    display: flex; align-items: center; gap: 8px; background: var(--field);
+    border: 1px solid var(--line-2); border-radius: 8px; padding: 10px 14px;
+    transition: border-color .15s;
+  }
+  .num:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .num input {
+    flex: 1; width: 100%; background: transparent; border: 0; color: var(--ink);
+    font-family: var(--mono); font-size: 18px; outline: none;
+  }
+  .num .unit { font-family: var(--mono); font-size: 13px; color: var(--accent); font-weight: 600; }
+
+  .slider-box { grid-column: 1 / -1; margin-top: 4px; }
+  .steps-head { display: flex; align-items: baseline; justify-content: space-between; }
+  .steps-val { font-family: var(--mono); font-size: 20px; color: var(--accent); font-weight: bold; }
+  
+  input[type=range] { width: 100%; height: 32px; margin-top: 4px; cursor: pointer; accent-color: var(--accent); }
+  .ticks-mini { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 11px; color: var(--steel); margin-top: -4px; }
+
+  /* ── Dial Scale ── */
+  .dial-wrap { position: relative; background: var(--field); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  svg.dial { display: block; width: 100%; height: auto; }
+  
+  .readout { position: absolute; left:0; right:0; top: 46%; transform: translateY(-50%); text-align: center; pointer-events: none; }
+  .readout .r-step { font-family: var(--mono); font-size: 12px; letter-spacing: .25em; text-transform: uppercase; color: var(--ink-dim); }
+  .readout .r-dist {
+    font-family: var(--mono); font-size: clamp(32px, 5vw, 44px); color: var(--accent);
+    font-weight: 700; line-height: 1.1; margin: 6px 0 2px; text-shadow: 0 0 20px var(--glow);
+  }
+  .readout .r-unit { font-size: 16px; color: var(--accent); font-weight: 400; }
+  .readout .r-pct { font-family: var(--mono); font-size: 11px; color: var(--steel); margin-top: 6px; letter-spacing: 0.05em; }
+
+  /* Dial SVG Styling */
+  .tick { stroke: var(--steel); stroke-width: 1.5; cursor: pointer; transition: stroke .1s, stroke-width .1s; }
+  .tick:hover { stroke: var(--ink); stroke-width: 2.5; }
+  .tick.is-min { stroke: var(--ink-dim); }
+  .tick.is-inf { stroke: var(--accent); }
+  .tick.active { stroke: var(--accent); stroke-width: 3; filter: drop-shadow(0 0 4px var(--glow)); }
+  
+  .tick-label { font-family: var(--mono); font-size: 10px; fill: var(--steel); cursor: pointer; transition: fill .1s; }
+  .tick-label:hover { fill: var(--ink); }
+  .tick-label.active { fill: var(--accent); font-weight: bold; }
+  .tick-label.is-edge { fill: var(--ink); }
+  .arc-base { fill: none; stroke: var(--line-2); stroke-width: 2; }
+
+  /* ── Table Card ── */
+  .table-card { grid-column: 1 / -1; }
+  .table-actions { display: flex; justify-content: flex-end; margin-bottom: 14px; }
+  
+  /* Scroll Container with Fixed Height & Sticky Header */
+  .table-scroll { max-height: 380px; overflow-y: auto; border: 1px solid var(--line-2); border-radius: 8px; background: var(--field); }
+  
+  table { width: 100%; border-collapse: collapse; font-family: var(--mono); text-align: left; }
+  
+  thead th {
+    position: sticky; top: 0; background: var(--panel); z-index: 10;
+    font-family: var(--sans); font-weight: 600; font-size: 11px; letter-spacing: .15em;
+    text-transform: uppercase; color: var(--ink-dim); padding: 14px 16px;
+    border-bottom: 2px solid var(--line-2);
+  }
+  thead th.num-col, tbody td.num-col { text-align: right; }
+  
+  tbody td { padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--ink); }
+  tbody tr { transition: background .1s; cursor: pointer; }
+  tbody tr:hover, tbody tr.active { background: var(--accent-soft); }
+  tbody tr.active td { border-bottom-color: var(--accent); }
+  
+  td.idx { color: var(--steel); width: 60px; font-weight: 700; }
+  td.dist { font-weight: 600; }
+  
+  .tag { color: var(--accent); font-weight: 700; letter-spacing: .02em; }
+  .tag.min { color: #ffffff; }
+
+  footer {
+    margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--line-2);
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+    font-size: 11px; letter-spacing: .05em; color: var(--steel);
+  }
+  footer .mono { font-family: var(--mono); color: var(--ink-dim); }
+
+  /* Custom Scrollbar styling */
+  .table-scroll::-webkit-scrollbar { width: 8px; }
+  .table-scroll::-webkit-scrollbar-track { background: transparent; }
+  .table-scroll::-webkit-scrollbar-shadow { background: transparent; }
+  .table-scroll::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; }
+  .table-scroll::-webkit-scrollbar-thumb:hover { background: var(--steel); }
+
+  @media (max-width: 540px) {
+    .wrap { padding: 16px 12px; }
+    .inputs-group { grid-template-columns: 1fr; gap: 12px; }
+    thead th, tbody td { padding: 10px 12px; font-size: 13px; }
+    td.idx { width: 45px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>Focus Step <b>Estimator</b></h1>
+      <div class="subtitle">Matchmove Machine Pipeline Engine</div>
+    </div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="Distance units">
+        <button id="u-m" aria-pressed="true">METERS</button>
+        <button id="u-ft" aria-pressed="false">FEET</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Inputs Block -->
+    <section class="panel">
+      <p class="panel-label">Lens Profile Parameters</p>
+      
+      <div class="inputs-group">
+        <div class="field-row">
+          <label for="minMark">Min Focus Mark <span class="hint">[Near Limit]</span></label>
+          <div class="num">
+            <input id="minMark" type="number" inputmode="decimal" step="0.01" min="0" value="0.45">
+            <span class="unit" data-unit>m</span>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <label for="maxMark">Max Mark <span class="hint">[Before ∞]</span></label>
+          <div class="num">
+            <input id="maxMark" type="number" inputmode="decimal" step="0.5" min="0" value="25">
+            <span class="unit" data-unit>m</span>
+          </div>
+        </div>
+
+        <div class="slider-box">
+          <div class="steps-head">
+            <label for="steps" style="margin:0">Dividing Focus Steps <span class="hint">[1–20]</span></label>
+            <span class="steps-val" id="stepsVal">20</span>
+          </div>
+          <input id="steps" type="range" min="1" max="20" step="1" value="20">
+          <div class="ticks-mini"><span>01</span><span>10</span><span>20</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dial Graphical Display -->
+    <section class="panel" style="padding: 16px;">
+      <p class="panel-label" style="margin-left: 8px; margin-right: 8px;">Logarithmic Barrel Scale Mapping</p>
+      <div class="dial-wrap">
+        <svg class="dial" viewBox="0 0 440 360" id="dial" aria-hidden="true"></svg>
+        <div class="readout" id="readout">
+          <div class="r-step" id="rStep">STEP 01</div>
+          <div class="r-dist" id="rDist">0.450 <span class="r-unit">m</span></div>
+          <div class="r-pct" id="rPct">NEAR LIMIT [MIN]</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Grid Table -->
+    <section class="panel table-card">
+      <div class="table-actions">
+        <button class="btn btn-accent" id="exportCsvBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Export to CSV
+        </button>
+      </div>
+      
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th class="idx">Step</th>
+              <th>Lens Mark Indicator</th>
+              <th class="num-col">Barrel Travel %</th>
+              <th class="num-col">Calculated Distance</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Data calibration based on professional optics workflow mapping.</span>
+    <span class="mono">Lens focus step estimator · v2.0</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  // Mathematical interpolation curve matches perfectly with the source logic data rows
+  const CURVE = [0.0008256881049,0.002171712631,0.003842455916,0.005760286066,
+    0.008103662495,0.01110092788,0.01492031495,0.02017046683,0.02694534565,
+    0.03569103191,0.04805172328,0.06617738235,0.09400483727,0.1374380069,
+    0.2138999471,0.3402345236,0.6160793542,1.040707754];
+  const FT = 3.280839895; 
+
+  const $ = id => document.getElementById(id);
+  const els = {
+    min: $('minMark'), max: $('maxMark'), steps: $('steps'), stepsVal: $('stepsVal'),
+    rows: $('rows'), dial: 'dial', rStep: $('rStep'), rDist: $('rDist'), rPct: $('rPct'),
+    uM: $('u-m'), uFt: $('u-ft'), exportBtn: $('exportCsvBtn')
+  };
+
+  let unit = 'm';
+  let baseMin = 0.45, baseMax = 25; 
+  let activeStep = 1;
+  let MODEL = null;
+
+  function captureBaseValues(){
+    const a = parseFloat(els.min.value), b = parseFloat(els.max.value);
+    if (Number.isFinite(a)) baseMin = unit === 'm' ? a : a / FT;
+    if (Number.isFinite(b)) baseMax = unit === 'm' ? b : b / FT;
+  }
+
+  function setUnitSystem(u){
+    if (u === unit) return;
+    captureBaseValues();
+    unit = u;
+    els.uM.setAttribute('aria-pressed', u === 'm');
+    els.uFt.setAttribute('aria-pressed', u === 'ft');
+    document.querySelectorAll('[data-unit]').forEach(n => n.textContent = u);
+    
+    const fmt = v => parseFloat(v.toFixed(3)).toString();
+    els.min.value = fmt(unit === 'm' ? baseMin : baseMin * FT);
+    els.max.value = fmt(unit === 'm' ? baseMax : baseMax * FT);
+    calculateAndRefresh();
+  }
+
+  els.uM.addEventListener('click', () => setUnitSystem('m'));
+  els.uFt.addEventListener('click', () => setUnitSystem('ft'));
+
+  function getStepPercentage(A, S){
+    if (A > S) return null;
+    if (S === 1 && A === 1) return 'MIN / INF';
+    if (A === 1) return 'MIN';
+    if (A === S) return 'INF';
+    if (S === 2) return null;
+    if (S === 3) return CURVE[17];
+    const pos = 1 + (A - 2) * 17 / (S - 3);
+    const f = Math.floor(pos), c = Math.ceil(pos);
+    return CURVE[f-1] + (CURVE[c-1] - CURVE[f-1]) * (pos - f);
+  }
+
+  const fmtFull = v => v.toFixed(3);
+  const fmtShort = v => v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+  const fmtPct = p => (p * 100).toFixed(2) + '%';
+
+  function computeStepMatrix(){
+    const minV = parseFloat(els.min.value), maxV = parseFloat(els.max.value);
+    const S = parseInt(els.steps.value, 10);
+    const validRange = Number.isFinite(minV) && Number.isFinite(maxV) && maxV > minV;
+    const out = [];
+
+    for (let A = 1; A <= S; A++){
+      const p = getStepPercentage(A, S);
+      let kind, dist = null, pctVal = null;
+      if (p === 'MIN')            { kind = 'MIN'; dist = validRange ? minV : null; pctVal = 0; }
+      else if (p === 'INF')       { kind = 'INF'; }
+      else if (p === 'MIN / INF') { kind = 'MIN / INF'; dist = validRange ? minV : null; pctVal = 0; }
+      else                        { kind = 'num'; pctVal = p; dist = validRange ? minV + p*(maxV-minV) : null; }
+      out.push({ step: A, kind, pctVal, dist });
+    }
+    return { rows: out, S, validRange };
+  }
+
+  function buildTableGrid(model){
+    els.rows.innerHTML = '';
+    model.rows.forEach(r => {
+      const tr = document.createElement('tr');
+      tr.dataset.step = r.step;
+      if(r.step === activeStep) tr.classList.add('active');
+      
+      let mark, pct, dist;
+      if (r.kind === 'num'){
+        mark = '<span style="color:var(--steel)">&#183;</span>';
+        pct  = fmtPct(r.pctVal);
+        dist = r.dist == null ? '&#8212;' : fmtFull(r.dist) + ' <span style="color:var(--accent)">'+unit+'</span>';
+      } else if (r.kind === 'INF'){
+        mark = '<span class="tag">INF</span>';
+        pct  = '<span style="color:var(--steel)">&#8212;</span>';
+        dist = '<span class="tag">&#8734;</span>';
+      } else {
+        const lbl = r.kind === 'MIN' ? 'MIN' : 'MIN / &#8734;';
+        mark = '<span class="tag min">'+lbl+'</span>';
+        pct  = '<span style="color:var(--ink-dim)">0.00%</span>';
+        dist = r.dist == null ? '&#8212;' : fmtFull(r.dist) + ' <span style="color:var(--accent)">'+unit+'</span>';
+      }
+
+      tr.innerHTML = `
+        <td class="idx">${String(r.step).padStart(2,'0')}</td>
+        <td>${mark}</td>
+        <td class="num-col" style="color:var(--ink-dim)">${pct}</td>
+        <td class="num-col dist">${dist}</td>
+      `;
+      
+      tr.addEventListener('click', () => {
+        activeStep = r.step;
+        highlightActiveElements(activeStep);
+      });
+      els.rows.appendChild(tr);
+    });
+  }
+
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const cx=220, cy=190, R=126, rTick=104, rLabel=148;
+  const A_START=232, A_SWEEP=284, FIN_SPAN=0.92;
+  const polarToCartesian = (deg, r) => { 
+    const rad = deg * Math.PI / 180; 
+    return [cx + r * Math.cos(rad), cy - r * Math.sin(rad)]; 
+  };
+
+  function drawScaleDial(model){
+    const svg = $(els.dial); 
+    svg.innerHTML = '';
+    const S = model.S;
+
+    const [sx, sy] = polarToCartesian(A_START, R);
+    const [ex, ey] = polarToCartesian(A_START - A_SWEEP, R);
+    const arc = document.createElementNS(SVGNS, 'path');
+    arc.setAttribute('d', `M ${sx} ${sy} A ${R} ${R} 0 ${A_SWEEP > 180 ? 1 : 0} 1 ${ex} ${ey}`);
+    arc.setAttribute('class', 'arc-base'); 
+    svg.appendChild(arc);
+
+    const fin = model.rows.filter(r => r.dist != null).map(r => r.dist);
+    const minD = fin.length ? Math.min(...fin) : 1;
+    const maxD = fin.length ? Math.max(...fin) : 1;
+    const logOK = maxD > minD && minD > 0;
+    const lnLo = Math.log(minD), lnHi = Math.log(maxD);
+
+    function calculateInterpolationFactor(r, i){
+      if (S === 1) return 0.5;
+      if (r.kind === 'INF') return 1;
+      if (!logOK) return i / (S - 1);
+      const lt = (Math.log(r.dist) - lnLo) / (lnHi - lnLo);
+      return lt * FIN_SPAN;
+    }
+
+    model.rows.forEach((r, i) => {
+      const deg = A_START - calculateInterpolationFactor(r, i) * A_SWEEP;
+      const [x1, y1] = polarToCartesian(deg, R);
+      const [x2, y2] = polarToCartesian(deg, rTick);
+
+      const line = document.createElementNS(SVGNS, 'line');
+      line.setAttribute('x1', x1); line.setAttribute('y1', y1);
+      line.setAttribute('x2', x2); line.setAttribute('y2', y2);
+      line.setAttribute('class', 'tick' + ((r.kind==='MIN'||r.kind==='MIN / INF') ? ' is-min' : '') + (r.kind==='INF' ? ' is-inf' : ''));
+      line.dataset.step = r.step;
+      
+      line.addEventListener('click', () => {
+        activeStep = r.step;
+        highlightActiveElements(activeStep);
+      });
+      svg.appendChild(line);
+
+      const showLabel = (r.kind !== 'num') || S <= 10 || i % 2 === 0 || i === S - 1;
+      if (showLabel){
+        const [lx, ly] = polarToCartesian(deg, rLabel);
+        const txt = document.createElementNS(SVGNS, 'text');
+        txt.setAttribute('x', lx); txt.setAttribute('y', ly + 3);
+        txt.setAttribute('text-anchor', lx < cx - 8 ? 'end' : (lx > cx + 8 ? 'start' : 'middle'));
+        
+        let label;
+        if (r.kind === 'num')      label = r.dist == null ? '\u00B7' : fmtShort(r.dist);
+        else if (r.kind === 'INF') label = '\u221E';
+        else if (r.kind === 'MIN') label = 'MIN';
+        else                       label = 'MIN/\u221E';
+        
+        txt.textContent = label;
+        txt.setAttribute('class', 'tick-label' + ((r.kind !== 'num') ? ' is-edge' : ''));
+        txt.dataset.step = r.step;
+        
+        txt.addEventListener('click', () => {
+          activeStep = r.step;
+          highlightActiveElements(activeStep);
+        });
+        svg.appendChild(txt);
+      }
+    });
+
+    if (activeStep > S) activeStep = 1;
+    highlightActiveElements(activeStep, model);
+  }
+
+  function highlightActiveElements(step, model){
+    const m = model || MODEL;
+    const svg = $(els.dial);
+    
+    svg.querySelectorAll('.tick, .tick-label').forEach(n => n.classList.toggle('active', +n.dataset.step === step));
+    els.rows.querySelectorAll('tr').forEach(tr => tr.classList.toggle('active', +tr.dataset.step === step));
+    
+    const r = m && m.rows.find(x => x.step === step);
+    if (!r) return;
+
+    els.rStep.textContent = 'STEP ' + String(r.step).padStart(2,'0');
+    if (r.kind === 'num'){
+      els.rDist.innerHTML = (r.dist == null ? '\u2014' : fmtFull(r.dist)) + ` <span class="r-unit">${unit}</span>`;
+      els.rPct.textContent = r.dist == null ? 'SET VALID RANGE' : 'BARREL TRAVEL \u00B7 ' + fmtPct(r.pctVal);
+    } else if (r.kind === 'INF'){
+      els.rDist.innerHTML = '\u221E';
+      els.rPct.textContent = 'INFINITY LINE [INF]';
+    } else {
+      els.rDist.innerHTML = (r.dist == null ? 'MIN' : fmtFull(r.dist) + ` <span class="r-unit">${unit}</span>`);
+      els.rPct.textContent = r.kind === 'MIN' ? 'NEAR FOCUS LIMIT [MIN]' : 'SINGLE MARK \u00B7 MIN / \u221E';
+    }
+  }
+
+  function calculateAndRefresh(){
+    els.stepsVal.textContent = String(els.steps.value).padStart(2, '0');
+    MODEL = computeStepMatrix();
+    buildTableGrid(MODEL);
+    drawScaleDial(MODEL);
+  }
+
+  function initDataExport(){
+    if (!MODEL || !MODEL.validRange) return;
+    let csvContent = "Step,Type,Travel_Percent,Distance_Value,Unit\n";
+    
+    MODEL.rows.forEach(r => {
+      let type = r.kind === 'num' ? 'STEP' : r.kind;
+      let pct = r.kind === 'INF' ? '0.00%' : (r.pctVal * 100).toFixed(4) + '%';
+      let value = r.dist == null ? (r.kind === 'INF' ? 'INF' : '0.000') : r.dist.toFixed(3);
+      csvContent += `${r.step},${type},${pct},${value},${unit}\n`;
+    });
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.setAttribute("download", `lens_focus_steps_${els.min.value}_to_${els.max.value}_${unit}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+
+  ['input', 'change'].forEach(ev => {
+    els.min.addEventListener(ev, () => { captureBaseValues(); calculateAndRefresh(); });
+    els.max.addEventListener(ev, () => { captureBaseValues(); calculateAndRefresh(); });
+    els.steps.addEventListener(ev, calculateAndRefresh);
+  });
+
+  els.exportBtn.addEventListener('click', initDataExport);
+
+  calculateAndRefresh();
+})();
+</script>
+
+</body>
+</html>
